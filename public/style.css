@@ -272,9 +272,16 @@ header {
   margin: 4px 0 10px;
 }
 
+.result-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+
 .page-tracker {
   display: inline-block;
-  margin: 6px 0 16px;
+  margin: 0;
   padding: 5px 12px;
   background: var(--md-sys-color-primary-container);
   border-radius: 8px;
@@ -335,7 +342,8 @@ header {
 }
 
 .doc-link.page-choice small {
-  color: rgba(255, 255, 255, 0.85);
+  color: var(--md-sys-color-on-primary);
+  opacity: 0.85;
 }
 
 .doc-link.full-choice {
@@ -399,6 +407,9 @@ header {
 }
 
 footer {
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
   border-top: 1px solid var(--md-sys-color-outline-variant);
   padding-top: 18px;
   display: flex;
@@ -419,6 +430,8 @@ footer a {
 }
 
 @media (prefers-reduced-motion: reduce) {
+  main { animation: none; }
+
   .back-button,
   .favorite-toggle,
   .choices .doc-link,

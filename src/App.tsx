@@ -95,13 +95,15 @@ async function loadBarcodeReader() {
 }
 
 function App() {
-  const [view, setView] = useState<AppView>("scan");
-  const [mode, setMode] = useState<Mode>("camera");
+  const initialParams = new URLSearchParams(window.location.search);
+  const initialMode = initialParams.get("mode");
+  const [view, setView] = useState<AppView>(initialParams.get("view") === "library" ? "library" : "scan");
+  const [mode, setMode] = useState<Mode>(initialMode === "input" || initialMode === "photo" ? initialMode : "camera");
   const [papers, setPapers] = useState<PaperIndex["papers"]>([]);
   const [subjects, setSubjects] = useState<string[]>([]);
   const [indexState, setIndexState] = useState<"loading" | "ready" | "error">("loading");
   const [notice, setNotice] = useState<Notice | null>(null);
-  const [code, setCode] = useState("");
+  const [code, setCode] = useState(() => cleanBarcode(initialParams.get("code")).slice(0, 30));
   const [cameraActive, setCameraActive] = useState(false);
   const [installOpen, setInstallOpen] = useState(false);
   const [feedbackOpen, setFeedbackOpen] = useState(false);
@@ -211,11 +213,20 @@ function App() {
 
   useEffect(() => {
     const refreshSavedState = () => setSavedState(window.PaperScanStore.get());
-    window.addEventListener("pageshow", refreshSavedState);
+    const restorePage = () => {
+      refreshSavedState();
+      const shell = document.querySelector(".app-shell");
+      if (shell?.classList.contains("page-leaving")) {
+        shell.classList.remove("page-leaving");
+        setNotice(null);
+        setPhotoState("idle");
+      }
+    };
+    window.addEventListener("pageshow", restorePage);
     window.addEventListener("storage", refreshSavedState);
     return () => {
       if (exampleTimerRef.current !== undefined) window.clearTimeout(exampleTimerRef.current);
-      window.removeEventListener("pageshow", refreshSavedState);
+      window.removeEventListener("pageshow", restorePage);
       window.removeEventListener("storage", refreshSavedState);
       void audioContextRef.current?.close();
       audioContextRef.current = null;
@@ -236,7 +247,7 @@ function App() {
     window.addEventListener("pagehide", onPageHide);
     document.addEventListener("visibilitychange", onVisibility);
     let autoScanTimer: number | undefined;
-    if (new URLSearchParams(window.location.search).get("scan") === "1") {
+    if (new URLSearchParams(window.location.search).get("scan") === "1" && new URLSearchParams(window.location.search).get("view") !== "library") {
       autoScanTimer = window.setTimeout(() => startScanRef.current(), 100);
     }
     return () => {
@@ -252,11 +263,11 @@ function App() {
     navigator.serviceWorker?.register(new URL("sw.js", base), { scope: base.pathname }).catch(() => {});
   }, []);
 
-  const openResult = useCallback((raw: string, options?: { record?: boolean; feedback?: boolean; silent?: boolean }) => {
+  const openResult = useCallback((raw: string, options?: { record?: boolean; feedback?: boolean; silent?: boolean; returnParams?: URLSearchParams }) => {
     const { barcode, cleaned, resultHref } = prepareScanResultTarget(raw, window.location.href);
     setCode(cleaned);
-    setView("scan");
     if (!barcode || !resultHref) {
+      setView("scan");
       setMode("input");
       setNotice({
         tone: "warning",
@@ -280,6 +291,7 @@ function App() {
       return;
     }
     if (!papers.some((paper) => paper.code === barcode.code)) {
+      setView("scan");
       setMode("input");
       setNotice({
         tone: "info",
@@ -292,14 +304,19 @@ function App() {
     if (!options?.silent) {
       setNotice({ tone: "success", title: "Barcode found", detail: "Opening the paper." });
     }
+    const target = new URL(resultHref);
+    target.searchParams.set("from", options?.returnParams ? "library" : mode);
+    if (options?.returnParams) {
+      for (const [key, value] of options.returnParams) target.searchParams.set(key, value);
+    }
     const shell = document.querySelector(".app-shell");
     if (window.matchMedia("(prefers-reduced-motion: reduce)").matches || !shell) {
-      window.location.assign(resultHref);
+      window.location.assign(target.href);
       return;
     }
     shell.classList.add("page-leaving");
-    window.setTimeout(() => window.location.assign(resultHref), 220);
-  }, [applyStoreWrite, focusManualEntry, indexState, papers, playScanFeedback]);
+    window.setTimeout(() => window.location.assign(target.href), 220);
+  }, [applyStoreWrite, focusManualEntry, indexState, mode, papers, playScanFeedback]);
 
   async function startScan() {
     stopScan();
@@ -569,7 +586,7 @@ function App() {
               indexState={indexState}
               storageWarning={storageWarning}
               onBack={returnToScanner}
-              onOpenBarcode={(barcode) => openResult(barcode, { record: false })}
+              onOpenBarcode={(barcode, returnParams) => openResult(barcode, { record: false, returnParams })}
               onToggleFavorite={toggleFavorite}
               onClearHistory={() => setClearHistoryOpen(true)}
             />
