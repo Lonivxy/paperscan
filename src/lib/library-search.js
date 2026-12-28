@@ -16,7 +16,11 @@ export function normalizeSession(value) {
   return month ? `${month} ${match[2]}` : value;
 }
 
+const yearToken = /^(?:19|20)\d{2}$/;
+
 export function matchingBarcode(query, code) {
+  // Preserve standalone years before parseBarcode strips whitespace.
+  if (query.trim().split(/\s+/).some((word) => yearToken.test(word))) return null;
   const parsed = parseBarcode(query);
   return parsed?.code === code ? parsed : null;
 }
@@ -31,5 +35,7 @@ export function matchesLibraryQuery(item, query) {
     paper?.unit, paper?.session, paper?.session && normalizeSession(paper.session),
   ].filter(Boolean).map((value) => value.toLowerCase());
   // Search words independently so "Maths P1 January 2025" also works.
-  return term.split(/\s+/).every((word) => values.some((value) => value.includes(word)));
+  return term.split(/\s+/).every((word) => yearToken.test(word)
+    ? paper?.session?.trim().split(/\s+/).includes(word) ?? false
+    : values.some((value) => value.includes(word)));
 }

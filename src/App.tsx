@@ -213,13 +213,13 @@ function App() {
 
   useEffect(() => {
     const refreshSavedState = () => setSavedState(window.PaperScanStore.get());
-    const restorePage = () => {
+    const restorePage = (event: PageTransitionEvent) => {
       refreshSavedState();
       const shell = document.querySelector(".app-shell");
-      if (shell?.classList.contains("page-leaving")) {
-        shell.classList.remove("page-leaving");
+      if (event.persisted || shell?.classList.contains("page-leaving")) {
+        shell?.classList.remove("page-leaving");
         setNotice(null);
-        setPhotoState("idle");
+        setPhotoState((state) => state === "done" ? "idle" : state);
       }
     };
     window.addEventListener("pageshow", restorePage);

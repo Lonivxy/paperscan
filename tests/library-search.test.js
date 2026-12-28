@@ -32,3 +32,10 @@ test("library search supports combined metadata and normalized session spelling"
   assert.equal(matchesLibraryQuery(item, "Maths P1 June 2025"), false);
   assert.ok(matchesLibraryQuery({ code: item.code, barcode: "P76193A03232" }, "P76193A03232"));
 });
+
+test("a separate year filters sessions without setting a barcode page", () => {
+  assert.equal(matchingBarcode("P76193A 2025", item.code), null);
+  assert.ok(matchesLibraryQuery(item, "P76193A 2025"));
+  assert.equal(matchesLibraryQuery({ ...item, barcode: "P76193A2024" }, "P76193A 2024"), false);
+  assert.deepEqual(matchingBarcode("P76193A2025", item.code), { code: item.code, page: 20, total: 25 });
+});
