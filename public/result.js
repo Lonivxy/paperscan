@@ -59,6 +59,40 @@ function resource(url, title, subtitle, cls) {
   return a;
 }
 
+function configureNavigation() {
+  const params = new URLSearchParams(location.search);
+  const from = params.get('from');
+  const back = new URL('./', location.href);
+  const next = new URL('./', location.href);
+  let backLabel = 'Back to scanner';
+  if (from === 'library') {
+    backLabel = 'Back to library';
+    back.searchParams.set('view', 'library');
+    for (const key of ['tab', 'q', 'qualification', 'subject', 'session']) {
+      if (params.has(key)) back.searchParams.set(key, params.get(key));
+    }
+    next.searchParams.set('scan', '1');
+  } else if (from === 'input' || from === 'photo') {
+    back.searchParams.set('mode', from);
+    next.searchParams.set('mode', from);
+    if (from === 'input') {
+      backLabel = 'Back to code entry';
+      back.searchParams.set('code', params.get('barcode') || '');
+    } else {
+      backLabel = 'Back to photo';
+    }
+  } else {
+    next.searchParams.set('scan', '1');
+  }
+  const backButton = document.querySelector('.back-button');
+  backButton.href = back.href;
+  backButton.textContent = '← ' + backLabel;
+  document.querySelector('.secondary-action').href = back.href;
+  const nextAction = document.querySelector('.next-action');
+  nextAction.href = next.href;
+  nextAction.textContent = from === 'input' ? 'Next code' : from === 'photo' ? 'Next photo' : '▥ Next scan';
+}
+
 async function render() {
   const out = $('resultDetail');
   const barcode = parseBarcode(new URLSearchParams(location.search).get('barcode'));
@@ -103,16 +137,18 @@ async function render() {
     out.replaceChildren(
       metaHeader,
       node('h1', paper.name),
-      node('p', `${paper.unit} · ${barcode.code}`, 'paper-code'),
-      favoriteAction(paper.code)
+      node('p', `${paper.unit} · ${barcode.code}`, 'paper-code')
     );
+    const actions = node('div', null, 'result-actions');
+    actions.append(favoriteAction(paper.code));
 
     if (barcode.page) {
       const tracker = node('p', `Page ${barcode.page} / ${barcode.total}`, 'page-tracker');
       tracker.dataset.testid = 'page-tracker';
-      out.append(tracker);
+      actions.append(tracker);
     }
 
+    out.append(actions);
     const choices = node('div', null, 'choices');
     if (paper.qp) {
       const pageUrl = buildPdfUrl(paper.qp, barcode.page);
@@ -124,16 +160,14 @@ async function render() {
         'page-choice'
       );
       pageLink.dataset.testid = 'open-page-action';
-      choices.append(
-        pageLink,
-        resource(fullUrl, 'Open full paper', 'From page 1', 'full-choice')
-      );
+      choices.append(pageLink);
+      if (barcode.page) choices.append(resource(fullUrl, 'Open full paper', 'From page 1', 'full-choice'));
     }
     if (paper.ms) {
       choices.append(resource(buildPdfUrl(paper.ms), 'Open mark scheme', 'Mark scheme', 'ms'));
     }
     if (!paper.qp) {
-      out.append(node('p', 'This paper has no PDF link yet.', 'resource-unavailable'));
+      out.append(node('p', 'Question paper unavailable.', 'resource-unavailable'));
     }
 
     out.append(
@@ -151,11 +185,16 @@ async function render() {
   }
 }
 
+window.addEventListener('pageshow', () => {
+  document.querySelector('main')?.classList.remove('page-leaving');
+});
+
+configureNavigation();
 render();
 
 document.addEventListener('click', event => {
   const link = event.target.closest('a');
-  if (!link || link.target || link.origin !== location.origin) return;
+  if (!link || link.target || link.origin !== location.origin || event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
   event.preventDefault();
   navigate(link.href);
 });

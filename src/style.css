@@ -1652,8 +1652,20 @@ a {
     font-size: 13px;
   }
   .library-filters {
-    grid-template-columns: 1fr 1fr;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
     gap: 9px;
+  }
+  .library-filters > :last-child {
+    grid-column: 1 / -1;
+  }
+  .library-card-meta {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .library-filter select,
+  .library-filters .library-search-input,
+  #barcode-input {
+    font-size: 16px;
   }
   .library-list {
     grid-template-columns: 1fr;
@@ -1666,6 +1678,17 @@ a {
   .library-back-action {
     display: flex;
     margin: 16px auto 0;
+  }
+}
+
+/* Preserve the labels and badge counts at narrow phone widths. */
+@media (max-width: 390px) {
+  .library-tabs button {
+    min-width: 0;
+    padding-inline: 6px;
+  }
+  .library-tabs button .library-tab-content > svg {
+    display: none;
   }
 }
 

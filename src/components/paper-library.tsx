@@ -3,7 +3,8 @@ import { ArrowUpRight, BookOpen, Clock3, Star, Trash2 } from "lucide-react";
 import { motion, useReducedMotion, LayoutGroup } from "motion/react";
 import { Button } from "@/components/arc/button/button";
 import { Input } from "@/components/arc/input/input";
-import { buildPdfPageUrl, parseBarcode } from "@/lib/barcode.js";
+import { buildPdfPageUrl, cleanBarcode, parseBarcode } from "@/lib/barcode.js";
+import { matchingBarcode, matchesLibraryQuery, normalizeSession } from "@/lib/library-search.js";
 import type { Paper } from "@/lib/papers";
 import type { PaperScanState } from "@/lib/paper-store.types";
 
@@ -23,7 +24,7 @@ interface PaperLibraryProps {
   indexState: "loading" | "ready" | "error";
   storageWarning: boolean;
   onBack: () => void;
-  onOpenBarcode: (barcode: string) => void;
+  onOpenBarcode: (barcode: string, returnParams: URLSearchParams) => void;
   onToggleFavorite: (code: string) => void;
   onClearHistory: () => void;
 }
@@ -61,18 +62,21 @@ export function PaperLibrary({
   onClearHistory,
 }: PaperLibraryProps) {
   const reduced = useReducedMotion();
-  const [tab, setTab] = useState<LibraryTab>("all");
-  const [query, setQuery] = useState("");
-  const [qualification, setQualification] = useState("all");
-  const [subject, setSubject] = useState("all");
-  const [session, setSession] = useState("all");
+  const returnParams = new URLSearchParams(window.location.search);
+  const restored = returnParams.get("view") === "library" ? returnParams : new URLSearchParams();
+  const initialTab = restored.get("tab");
+  const [tab, setTab] = useState<LibraryTab>(initialTab === "recent" || initialTab === "favorites" ? initialTab : "all");
+  const [query, setQuery] = useState(restored.get("q") ?? "");
+  const [qualification, setQualification] = useState(restored.get("qualification") ?? "all");
+  const [subject, setSubject] = useState(restored.get("subject") ?? "all");
+  const [session, setSession] = useState(restored.get("session") ?? "all");
   const [limit, setLimit] = useState(48);
   const paperByCode = useMemo(() => new Map(papers.map((paper) => [paper.code, paper])), [papers]);
   const qualifications = useMemo(() => [...new Set(papers.map((paper) => paper.qualification))].sort(), [papers]);
   const subjects = useMemo(() => [...new Set(papers
     .filter((paper) => qualification === "all" || paper.qualification === qualification)
     .map((paper) => paper.subject))].sort((a, b) => a.localeCompare(b)), [papers, qualification]);
-  const sessions = useMemo(() => [...new Set(papers.map((paper) => paper.session))]
+  const sessions = useMemo(() => [...new Set(papers.map((paper) => normalizeSession(paper.session)))]
     .sort((a, b) => sessionScore(b) - sessionScore(a) || b.localeCompare(a)), [papers]);
   // Deduplicate by paper code: scanning two pages of one paper is still one paper.
   const recentItems = useMemo<LibraryItem[]>(() => {
@@ -99,18 +103,21 @@ export function PaperLibrary({
     return papers.map((paper) => ({ code: paper.code, paper }));
   }, [papers, paperByCode, recentItems, saved.favorites, tab]);
   const filteredItems = useMemo(() => {
-    const term = query.trim().toLocaleLowerCase();
     return items.filter((item) => {
       const paper = item.paper;
       if (qualification !== "all" && paper?.qualification !== qualification) return false;
       if (subject !== "all" && paper?.subject !== subject) return false;
-      if (session !== "all" && paper?.session !== session) return false;
-      if (!term) return true;
-      return [item.code, item.barcode, paper?.name, paper?.qualification, paper?.subject, paper?.unit, paper?.session]
-        .some((value) => value?.toLocaleLowerCase().includes(term));
+      if (session !== "all" && normalizeSession(paper?.session) !== session) return false;
+      return matchesLibraryQuery(item, query);
     });
   }, [items, query, qualification, session, subject]);
   const visibleItems = filteredItems.slice(0, limit);
+  const hasFilters = Boolean(query.trim() || qualification !== "all" || subject !== "all" || session !== "all");
+
+  function openDetails(barcode: string) {
+    const params = new URLSearchParams({ view: "library", tab, q: query, qualification, subject, session });
+    onOpenBarcode(barcode, params);
+  }
 
   function changeTab(value: LibraryTab) {
     setTab(value);
@@ -182,7 +189,7 @@ export function PaperLibrary({
               id="library-search"
               className="library-search-input"
               label="Search papers"
-              placeholder="Subject, code, unit, or session"
+              placeholder="Subject, barcode, unit, or session"
               value={query}
               onChange={(event) => { setQuery(event.target.value); setLimit(48); }}
             />
@@ -210,7 +217,7 @@ export function PaperLibrary({
           </div>
 
           <div className="library-results-heading">
-            <p>{indexState === "loading" ? "Loading the index…" : `Showing ${visibleItems.length} of ${filteredItems.length}`}</p>
+            <p role="status">{indexState === "loading" ? "Loading the index…" : `Showing ${visibleItems.length} of ${filteredItems.length}`}</p>
             {tab === "recent" && saved.history.length > 0 ? (
               <Button className="clear-history-action" variant="ghost" size="sm" onClick={onClearHistory}>
                 <Trash2 size={15} aria-hidden="true" />Clear history
@@ -223,9 +230,9 @@ export function PaperLibrary({
           ) : visibleItems.length === 0 ? (
             <div className="library-empty">
               <BookOpen size={28} aria-hidden="true" />
-              <h2>{tab === "favorites" ? "No favorites yet" : tab === "recent" ? "No scans yet" : "No papers found"}</h2>
-              <p>{tab === "favorites" ? "Star a paper here or on its result page to keep it close." : tab === "recent" ? "Scanned codes are saved on this device." : "Try a shorter search, or clear a filter."}</p>
-              {(query || qualification !== "all" || subject !== "all" || session !== "all") ? (
+              <h2>{hasFilters ? "No matching papers" : tab === "favorites" ? "No favorites yet" : tab === "recent" ? "No scans yet" : "No papers found"}</h2>
+              <p>{hasFilters ? "Try a shorter search, or clear a filter." : tab === "favorites" ? "Star a paper here or on its result page to keep it close." : tab === "recent" ? "Scanned codes are saved on this device." : "Try a shorter search, or clear a filter."}</p>
+              {hasFilters ? (
                 <Button variant="secondary" size="sm" onClick={clearFilters}>Clear filters</Button>
               ) : null}
             </div>
@@ -234,10 +241,11 @@ export function PaperLibrary({
               {visibleItems.map((item, index) => {
                 const paper = item.paper;
                 const favorite = saved.favorites.includes(item.code);
-                const scanBarcode = item.barcode ?? item.code;
+                const searched = matchingBarcode(query, item.code);
+                const scanBarcode = searched?.page ? cleanBarcode(query) : item.barcode ?? item.code;
                 const parsedScan = tab === "recent" && item.barcode ? parseBarcode(item.barcode) : null;
-                const scanPage = tab === "recent" ? (item.page ?? parsedScan?.page ?? null) : null;
-                const scanTotal = tab === "recent" ? (item.total ?? parsedScan?.total ?? null) : null;
+                const scanPage = searched?.page ?? (tab === "recent" ? (item.page ?? parsedScan?.page ?? null) : null);
+                const scanTotal = searched?.total ?? (tab === "recent" ? (item.total ?? parsedScan?.total ?? null) : null);
                 const qpHref = paper?.qp ? buildPdfPageUrl(paper.qp, scanPage) : undefined;
                 const msHref = paper?.ms ? buildPdfPageUrl(paper.ms) : undefined;
                 return (
@@ -261,7 +269,7 @@ export function PaperLibrary({
                             type="button"
                             className="library-card-open"
                             aria-label={`Open ${paper.name} details`}
-                            onClick={() => onOpenBarcode(scanBarcode)}
+                            onClick={() => openDetails(scanBarcode)}
                           >
                             {paper.name}
                           </button>
@@ -271,7 +279,7 @@ export function PaperLibrary({
                       </h2>
                       <p className="library-card-meta">
                         {paper
-                          ? `${paper.session} · ${paper.unit} · ${item.code}${scanPage ? ` · Page ${scanPage}${scanTotal ? ` / ${scanTotal}` : ""}` : ""}`
+                          ? `${normalizeSession(paper.session)} · ${paper.unit} · ${item.code}${scanPage ? ` · Page ${scanPage}${scanTotal ? ` / ${scanTotal}` : ""}` : ""}`
                           : "Edit the code and try again"}
                       </p>
                       {item.scannedAt ? (
@@ -338,7 +346,7 @@ export function PaperLibrary({
                       ) : null}
                       {paper && !paper.qp ? <span className="library-resource-note">PDF unavailable</span> : null}
                       {paper ? null : (
-                        <Button variant="secondary" size="sm" onClick={() => onOpenBarcode(scanBarcode)}>
+                        <Button variant="secondary" size="sm" onClick={() => openDetails(scanBarcode)}>
                           Edit code
                         </Button>
                       )}
